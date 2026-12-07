@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons'
 import * as SystemUI from 'expo-system-ui'
 import { useRouter, useFocusEffect } from 'expo-router'
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   StyleSheet,
@@ -12,12 +12,18 @@ import {
   Platform
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import * as WebBrowser from 'expo-web-browser'
+import { WebView } from 'react-native-webview'
 
 const LOGIN_URL = 'https://alabiansolutions.com/client-mobile-app1/redirect.php'
+const WEB_TIMEOUT = 30000
 
 export default function LoginScreen () {
   const router = useRouter()
+  const webviewRef = useRef<WebView | null>(null)
+  const [webError, setWebError] = useState(false)
+  const [webLoading, setWebLoading] = useState(true)
+  const [errorDetail, setErrorDetail] = useState('')
+  const [webViewKey, setWebViewKey] = useState(0)
 
   useFocusEffect(
     React.useCallback(() => {
@@ -41,33 +47,25 @@ export default function LoginScreen () {
   )
 
   useEffect(() => {
-    let cancelled = false
+    if (!webLoading || webError) return
 
-    const openLogin = async () => {
-      try {
-        await WebBrowser.openBrowserAsync(LOGIN_URL, {
-          controlsColor: '#002B5B',
-          toolbarColor: '#fff'
-        })
-      } catch (e) {
-        console.log('[WebBrowser] open failed', e)
-      } finally {
-        if (!cancelled) {
-          router.back()
-        }
-      }
-    }
+    const timer = setTimeout(() => {
+      setErrorDetail('The page took too long to load. Please try again.')
+      setWebError(true)
+    }, WEB_TIMEOUT)
 
-    openLogin()
-
-    return () => {
-      cancelled = true
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- router is stable from expo-router, re-triggering would re-open browser
-  }, [])
+    return () => clearTimeout(timer)
+  }, [webError, webLoading])
 
   const handleGoBack = () => {
     router.back()
+  }
+
+  const retryWeb = () => {
+    setErrorDetail('')
+    setWebError(false)
+    setWebLoading(true)
+    setWebViewKey((key) => key + 1)
   }
 
   return (
@@ -83,12 +81,74 @@ export default function LoginScreen () {
           <Text style={styles.backText}>Home</Text>
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>Dashboard</Text>
+        <TouchableOpacity
+          onPress={() => webviewRef.current?.reload()}
+          accessibilityRole='button'
+          accessibilityLabel='Reload dashboard'
+        >
+          <Text style={styles.headerTitle}>Dashboard</Text>
+        </TouchableOpacity>
       </View>
 
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f9f9f9' }}>
-        <ActivityIndicator size='large' color='#002B5B' />
-        <Text style={styles.loadingText}>Opening login...</Text>
+      <View style={styles.webViewContainer}>
+        {webError ? (
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorTitle}>Unable to load page</Text>
+            <Text style={styles.errorMessage}>
+              {errorDetail || 'Please check your internet connection and try again.'}
+            </Text>
+            <TouchableOpacity
+              onPress={retryWeb}
+              style={styles.retryButton}
+              accessibilityRole='button'
+              accessibilityLabel='Retry loading login'
+            >
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <WebView
+            key={webViewKey}
+            ref={webviewRef}
+            style={styles.webView}
+            source={{ uri: LOGIN_URL }}
+            startInLoadingState
+            renderLoading={() => (
+              <View style={styles.loaderContainer}>
+                <ActivityIndicator size='large' color='#002B5B' />
+                <Text style={styles.loadingText}>Loading...</Text>
+              </View>
+            )}
+            javaScriptEnabled
+            domStorageEnabled
+            allowsInlineMediaPlayback
+            mediaPlaybackRequiresUserAction={false}
+            originWhitelist={['https://*']}
+            cacheEnabled
+            cacheMode='LOAD_DEFAULT'
+            incognito={false}
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            mixedContentMode='always'
+            setBuiltInZoomControls={Platform.OS === 'android'}
+            setDisplayZoomControls={false}
+            onError={(event) => {
+              const { code, description, domain } = event.nativeEvent
+              const detail = description || domain || `WebView error ${code}`
+              console.log('[WebView onError]', event.nativeEvent)
+              setErrorDetail(detail)
+              setWebError(true)
+            }}
+            onHttpError={(event) => {
+              const detail = `HTTP ${event.nativeEvent.statusCode}`
+              console.log('[WebView onHttpError]', event.nativeEvent.statusCode)
+              setErrorDetail(detail)
+              setWebError(true)
+            }}
+            onLoadEnd={() => setWebLoading(false)}
+            onLoadStart={() => setWebLoading(true)}
+          />
+        )}
       </View>
 
       <Text style={styles.footerText}>
@@ -102,6 +162,18 @@ export default function LoginScreen () {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+
+  webViewContainer: {
+    flex: 1,
+    backgroundColor: '#f9f9f9'
+  },
+
+  webView: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#f9f9f9'
+  },
 
   header: {
     flexDirection: 'row',
@@ -139,6 +211,48 @@ const styles = StyleSheet.create({
     marginTop: 10,
     color: '#444',
     fontSize: 14
+  },
+
+  loaderContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#f9f9f9'
+  },
+
+  errorContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: '#fff'
+  },
+
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#c00',
+    marginBottom: 12
+  },
+
+  errorMessage: {
+    fontSize: 14,
+    color: '#444',
+    textAlign: 'center',
+    marginBottom: 24
+  },
+
+  retryButton: {
+    backgroundColor: '#002B5B',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8
+  },
+
+  retryText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600'
   },
 
   footerText: {
