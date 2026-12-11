@@ -14,14 +14,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 
-const LOGIN_URL = 'https://alabiansolutions.com/client-mobile-app1/redirect.php'
+const LOGIN_URL = 'https://myportfolio.first-securities.com/securities/Home/Login'
 const WEB_TIMEOUT = 30000
 
 export default function LoginScreen () {
   const router = useRouter()
   const webviewRef = useRef<WebView | null>(null)
   const [webError, setWebError] = useState(false)
-  const [webLoading, setWebLoading] = useState(true)
+  const [webPageLoaded, setWebPageLoaded] = useState(false)
   const [errorDetail, setErrorDetail] = useState('')
   const [webViewKey, setWebViewKey] = useState(0)
 
@@ -47,7 +47,7 @@ export default function LoginScreen () {
   )
 
   useEffect(() => {
-    if (!webLoading || webError) return
+    if (webPageLoaded || webError) return
 
     const timer = setTimeout(() => {
       setErrorDetail('The page took too long to load. Please try again.')
@@ -55,7 +55,7 @@ export default function LoginScreen () {
     }, WEB_TIMEOUT)
 
     return () => clearTimeout(timer)
-  }, [webError, webLoading])
+  }, [webError, webPageLoaded])
 
   const handleGoBack = () => {
     router.back()
@@ -64,7 +64,7 @@ export default function LoginScreen () {
   const retryWeb = () => {
     setErrorDetail('')
     setWebError(false)
-    setWebLoading(true)
+    setWebPageLoaded(false)
     setWebViewKey((key) => key + 1)
   }
 
@@ -145,8 +145,7 @@ export default function LoginScreen () {
               setErrorDetail(detail)
               setWebError(true)
             }}
-            onLoadEnd={() => setWebLoading(false)}
-            onLoadStart={() => setWebLoading(true)}
+            onLoad={() => setWebPageLoaded(true)}
           />
         )}
       </View>
